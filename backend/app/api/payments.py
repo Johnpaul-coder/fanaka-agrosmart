@@ -24,7 +24,16 @@ def get_mpesa_access_token():
         raise HTTPException(status_code=500, detail="Daraja Auth Failed. Check your terminal.")
 
 @router.post("/stk-push")
+def normalize_mpesa_phone(raw: str) -> str:
+    digits = ''.join(ch for ch in raw if ch.isdigit())
+    if digits.startswith('0') and len(digits) == 10:
+        return '254' + digits[1:]
+    if digits.startswith('7') and len(digits) == 9:
+        return '254' + digits
+    return digits
+
 def stk_push(phone_number: str, amount: int):
+    phone_number = normalize_mpesa_phone(phone_number)
     access_token = get_mpesa_access_token()
     
     if not access_token:
