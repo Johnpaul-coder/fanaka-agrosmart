@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -32,13 +32,14 @@ app.add_middleware(
 )
 
 # 5. Import and Include Routers
-from app.api import auth, market, payments, scans, learning
+from app.api import auth, market, payments, scans, learning, admin, admin, admin
 
 app.include_router(auth.router,     prefix="/api/auth",     tags=["Auth"])
 app.include_router(market.router,   prefix="/api/market",   tags=["Marketplace"])
 app.include_router(payments.router, prefix="/api/payments", tags=["Payments"])
 app.include_router(scans.router,    prefix="/api/scans",    tags=["AI Scanner"])
 app.include_router(learning.router, prefix="/api/learning", tags=["Learning Hub"])
+app.include_router(admin.router,    prefix="/api/admin",    tags=["Admin"])
 
 # 6. Health Check
 @app.get("/")
@@ -48,3 +49,5 @@ def health_check():
         "message": "Fanaka Engine is Running", 
         "database": "Connected"
     }
+
+
