@@ -40,6 +40,20 @@ class HubCreateRequest(BaseModel):
     capacity_tons: float = 50.0
     manager_phone: str = "+254700000000"
 
+class ProductCreateRequest(BaseModel):
+    name: str
+    category: str = "Produce"
+    price: float
+    unit: str = "kg"
+    quantity_available: int = 10
+    seller_id: int | None = None
+
+class OrderCreateRequest(BaseModel):
+    product_id: int
+    buyer_id: int
+    quantity: int = 1
+    mpesa_code: str = ""
+
 class QualityUpdateRequest(BaseModel):
     quality_score: int
 
@@ -99,7 +113,7 @@ def get_admin_overview(
                 "price": p.price,
                 "unit": getattr(p, "unit", "kg"),
                 "quantity_available": getattr(p, "quantity_available", 0),
-                "seller_name": user_map[p.seller_id].full_name if getattr(p, "seller_id", None) in user_map else "Registered Seller",
+                "seller_name": user_map[p.seller_id].full_name if getattr(p, "seller_id", None) in user_map else "Admin / Verified",
                 "is_available": getattr(p, "is_available", True),
             }
             for p in products
@@ -161,15 +175,90 @@ def create_hub(
     admin: User = Depends(require_admin),
 ):
     hub = Hub(
-        hub_name=payload.hub_name,
-        county=payload.county,
+        hub_name=payload.hub_name.strip(),
+        county=payload.county.strip(),
         capacity_tons=payload.capacity_tons,
-        manager_phone=payload.manager_phone,
+        manager_phone=payload.manager_phone.strip(),
     )
     db.add(hub)
     db.commit()
     db.refresh(hub)
     return {"id": hub.id, "hub_name": hub.hub_name, "county": hub.county}
+
+@router.delete("/hubs/{hub_id}")
+def delete_hub(
+    hub_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    hub = db.query(Hub).filter(Hub.id == hub_id).first()
+    if not hub:
+        raise HTTPException(status_code=404, detail="Hub not found")
+    db.delete(hub)
+    db.commit()
+    return {"deleted": hub_id}
+
+@router.post("/products")
+def create_product(
+    payload: ProductCreateRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    seller_id = payload.seller_id or admin.id
+    product = Product(
+        name=payload.name.strip(),
+        category=payload.category.strip(),
+        price=payload.price,
+        unit=payload.unit.strip(),
+        quantity_available=payload.quantity_available,
+        seller_id=seller_id,
+        is_available=True,
+    )
+    db.add(product)
+    db.commit()
+    db.refresh(product)
+    return {"id": product.id, "name": product.name}
+
+@router.post("/orders")
+def create_order_entry(
+    payload: OrderCreateRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    product = db.query(Product).filter(Product.id == payload.product_id).first()
+    buyer = db.query(User).filter(User.id == payload.buyer_id).first()
+    if not product or not buyer:
+        raise HTTPException(status_code=404, detail="Product or buyer not found")
+    total = float(product.price) * max(1, payload.quantity)
+    order = Order(
+        product_id=product.id,
+        buyer_id=buyer.id,
+        quantity=max(1, payload.quantity),
+        total_price=total,
+        status="pending",
+        notes="",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+
+    if payload.mpesa_code.strip():
+        seller = db.query(User).filter(User.id == product.seller_id).first()
+        fee = round(total * 0.05, 2)
+        payment = Payment(
+            order_id=order.id,
+            payer_phone=buyer.phone_number,
+            seller_phone=seller.phone_number if seller else admin.phone_number,
+            amount=total,
+            platform_fee=fee,
+            seller_amount=total - fee,
+            mpesa_code=payload.mpesa_code.strip().upper(),
+            status="held",
+        )
+        db.add(payment)
+        db.commit()
+
+    return {"id": order.id, "status": order.status}
 
 @router.patch("/users/{user_id}/quality")
 def update_user_quality(
@@ -233,71 +322,3 @@ def update_order_status(
             payment.status = "released"
     db.commit()
     return {"id": order.id, "status": order.status}
-
-@router.post("/seed-demo")
-def seed_demo_workspace(
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    if db.query(Hub).count() == 0:
-        db.add_all([
-            Hub(hub_name="Machakos Aggregation Hub", county="Machakos", capacity_tons=120, manager_phone="+254711223344"),
-            Hub(hub_name="Mlolongo Cold Chain Depot", county="Machakos", capacity_tons=85, manager_phone="+254722334455"),
-            Hub(hub_name="Eldoret Grain Silo", county="Uasin Gishu", capacity_tons=250, manager_phone="+254733445566"),
-        ])
-        db.commit()
-
-    demo_accounts = [
-        ("Mwende Wambua", "+254712340001", "farmer", 94, -1.5177, 37.2634),
-        ("Kamba Agro-Vet & Inputs", "+254712340002", "agro_shop", 97, -1.5210, 37.2690),
-        ("Rift Valley Grain Suppliers", "+254712340003", "supplier", 91, 0.5143, 35.2698),
-        ("Nairobi Fresh Grocer Ltd", "+254712340004", "consumer", 89, -1.2921, 36.8219),
-    ]
-    for name, phone, role, score, lat, lng in demo_accounts:
-        if not db.query(User).filter(User.phone_number == phone).first():
-            db.add(User(
-                full_name=name,
-                phone_number=phone,
-                password_hash="demo_seeded",
-                role=role,
-                quality_score=score,
-                latitude=lat,
-                longitude=lng,
-            ))
-    db.commit()
-
-    farmer = db.query(User).filter(User.role == "farmer").first()
-    agro = db.query(User).filter(User.role == "agro_shop").first()
-    buyer = db.query(User).filter(User.role == "consumer").first() or farmer
-
-    if db.query(Product).count() == 0 and farmer:
-        db.add_all([
-            Product(name="Grade-A White Maize (90kg Bag)", category="Grains", price=4200, unit="bag", quantity_available=60, seller_id=farmer.id, is_available=True),
-            Product(name="Certified DAP Fertilizer (50kg)", category="Inputs", price=5800, unit="bag", quantity_available=40, seller_id=(agro.id if agro else farmer.id), is_available=True),
-            Product(name="Hass Avocados (Export Crate)", category="Horticulture", price=2600, unit="crate", quantity_available=35, seller_id=farmer.id, is_available=True),
-        ])
-        db.commit()
-
-    product = db.query(Product).first()
-    if db.query(Order).count() == 0 and product and buyer:
-        o1 = Order(product_id=product.id, buyer_id=buyer.id, quantity=10, total_price=42000, status="pending", notes="")
-        o2 = Order(product_id=product.id, buyer_id=buyer.id, quantity=5, total_price=21000, status="in_transit", notes="Carrier: Peter Mutua (+254720998877) | Hub: Machakos Aggregation Hub")
-        db.add_all([o1, o2])
-        db.commit()
-        db.refresh(o1)
-        db.refresh(o2)
-        db.add_all([
-            Payment(order_id=o1.id, payer_phone=buyer.phone_number, seller_phone=farmer.phone_number, amount=42000, platform_fee=2100, seller_amount=39900, mpesa_code="SLK89P2X1M", status="held"),
-            Payment(order_id=o2.id, payer_phone=buyer.phone_number, seller_phone=farmer.phone_number, amount=21000, platform_fee=1050, seller_amount=19950, mpesa_code="SLK91Q7R4N", status="held"),
-        ])
-        db.commit()
-
-    if db.query(Scan).count() == 0 and farmer:
-        db.add_all([
-            Scan(farmer_id=farmer.id, crop_type="Maize", diagnosis_name="Fall Armyworm Early Leaf Damage", confidence=94, severity="High"),
-            Scan(farmer_id=farmer.id, crop_type="Tomato", diagnosis_name="Early Blight (Alternaria solani)", confidence=89, severity="Medium"),
-            Scan(farmer_id=farmer.id, crop_type="Avocado", diagnosis_name="Healthy Canopy - Optimal Vigour", confidence=98, severity="Low"),
-        ])
-        db.commit()
-
-    return {"status": "seeded"}
