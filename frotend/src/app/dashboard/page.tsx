@@ -1,4 +1,3 @@
-import AIScanner from '@/components/AIScanner';
 'use client';
 
 import { useEffect } from 'react';
@@ -14,8 +13,9 @@ export default function Dashboard() {
     if (user.role === 'farmer')         router.push('/dashboard/farmer');
     else if (user.role === 'consumer')  router.push('/dashboard/consumer');
     else if (user.role === 'agro_shop') router.push('/dashboard/agrovet');
+    else if (user.role === 'admin')     router.push('/dashboard/admin');
     else router.push('/');
-  }, []);
+  }, [router]);
 
   return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',minHeight:'100vh',background:'#1a3a2a'}}>
