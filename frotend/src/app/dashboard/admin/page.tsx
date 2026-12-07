@@ -1,4 +1,4 @@
-'use client';
+ï»¿'use client';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -97,7 +97,7 @@ export default function AdminDashboardPage() {
       <header style={{ background: '#1a3a2a', color: '#fff', padding: '20px 32px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-            Fanaka <span style={{ color: '#f09448' }}>AgroSmart</span> — Admin Operations
+            Fanaka <span style={{ color: '#f09448' }}>AgroSmart</span> - Admin Operations
           </h1>
           <p style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.75)', margin: '4px 0 0' }}>
             Registrations, AI Crop Scans, M-Pesa Escrow & Logistics Dispatch
